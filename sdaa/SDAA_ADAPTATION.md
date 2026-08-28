@@ -44,7 +44,6 @@ ABodyBuilder3 推理链路为标准 PyTorch 算子，适配只做了一件事：
 | 文件                               | 用途                                                |
 | -------------------------------- | ------------------------------------------------- |
 | `sdaa/test/benchmark_single.py`  | 单样本推理性能 + 峰值显存测试                                  |
-| `sdaa/test/benchmark_dataset.py` | 数据集推理性能统计（250 样本）                                 |
 | `sdaa/test/eval_accuracy.py`     | 数据集精度评测（复用官方 `aligned_rmsd.py`，对标官方 evaluate.csv） |
 | `sdaa/test/run_*.sh`             | 各脚本运行入口（内置环境变量）                                   |
 | `sdaa/SDAA_ADAPTATION.md`        | 本文档                                               |
