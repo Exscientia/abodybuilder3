@@ -5,6 +5,13 @@ from pathlib import Path
 
 import numpy as np
 import torch
+try:
+    # [sdaa-adapt] PyTorch 2.6+ 默认 weights_only=True，ckpt 内含 ConfigDict 需白名单
+    from ml_collections.config_dict.config_dict import ConfigDict
+
+    torch.serialization.add_safe_globals([ConfigDict])
+except ImportError:
+    pass
 from loguru import logger
 from tqdm import tqdm
 import typer
@@ -65,11 +72,22 @@ def main(
     # inference
     ckpt = output_dir / "best_second_stage.ckpt"
     logger.info(f"Loading from {ckpt=}")
-    model = LitABB3.load_from_checkpoint(ckpt)
+    # [sdaa-adapt] map_location="cpu" 兼容无 CUDA 环境（龙芯 SDAA）
+    model = LitABB3.load_from_checkpoint(ckpt, map_location="cpu")
     model.model.eval()
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    # [sdaa-adapt] 设备探测优先 SDAA，其次 CUDA，最后 CPU
+    device = (
+        "sdaa:0"
+        if (hasattr(torch, "sdaa") and torch.sdaa.is_available())
+        else ("cuda" if torch.cuda.is_available() else "cpu")
+    )
     if device == "cpu":
         logger.warning("Inference is being done on CPU as GPU not found.")
+    elif device.startswith("sdaa"):
+        try:
+            logger.info(f"Inference on SDAA: {torch.sdaa.get_device_name(0)}")
+        except Exception:
+            logger.info("Inference on SDAA.")
     model.to(device)
 
     valid = zip(data.valid_dataset, data.val_dataloader())
@@ -94,12 +112,14 @@ def main(
                 sample["seq_mask"],
             )
 
-        positions_true14 = (
-            sample["atom14_gt_positions"].squeeze().cpu().squeeze().numpy()
-        )
-        positions_pred14 = output["positions"][-1].squeeze().cpu().numpy()
+        # [sdaa-adapt] 用 torch tensor 走 atom14_to_atom37（numpy 对 2D 索引数组
+        # + 相邻切片的组合不支持，报 inhomogeneous shape）
+        positions_true14 = sample["atom14_gt_positions"].squeeze().cpu().squeeze()
+        positions_pred14 = output["positions"][-1].squeeze().cpu()
         positions_true = atom14_to_atom37(positions_true14, sample_unshaped)
         positions_pred = atom14_to_atom37(positions_pred14, sample_unshaped)
+        positions_true = positions_true.numpy() if torch.is_tensor(positions_true) else positions_true
+        positions_pred = positions_pred.numpy() if torch.is_tensor(positions_pred) else positions_pred
         assert positions_true.shape == positions_pred.shape
 
         # to_pdb
